@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package nagomi.v1;
+
+import "buf/validate/validate.proto";
+import "google/type/date.proto";
+import "google/type/money.proto";
+
+// monthly spending targets per category, in the user's primary currency
+service PlanService {
+  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse);
+  // sets what a category should cost per month, from the given month on.
+  // drops anything moved in or out of it that month
+  rpc SetTargets(SetTargetsRequest) returns (SetTargetsResponse);
+  // moves part of one category's target to another, for that month only
+  rpc MoveTarget(MoveTargetRequest) returns (MoveTargetResponse);
+}
+
+message PlanTarget {
+  int64 category_id = 1;
+  // what applies this month: the standing target plus what was moved in or out
+  google.type.Money target = 2;
+  google.type.Money moved = 3;
+}
+
+// month: any day of the month
+message GetPlanRequest {
+  google.type.Date month = 1 [(buf.validate.field).required = true];
+}
+
+message GetPlanResponse {
+  repeated PlanTarget targets = 1;
+}
+
+message TargetInput {
+  int64 category_id = 1 [(buf.validate.field).int64.gt = 0];
+  // unset takes the category out of the plan
+  google.type.Money amount = 2;
+}
+
+message SetTargetsRequest {
+  google.type.Date month = 1 [(buf.validate.field).required = true];
+  repeated TargetInput targets = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 200}];
+}
+
+message SetTargetsResponse {}
+
+message MoveTargetRequest {
+  google.type.Date month = 1 [(buf.validate.field).required = true];
+  int64 from_category_id = 2 [(buf.validate.field).int64.gt = 0];
+  int64 to_category_id = 3 [(buf.validate.field).int64.gt = 0];
+  google.type.Money amount = 4 [(buf.validate.field).required = true];
+}
+
+message MoveTargetResponse {}
