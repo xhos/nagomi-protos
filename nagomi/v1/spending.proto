@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package nagomi.v1;
+
+import "google/type/date.proto";
+import "google/type/money.proto";
+
+// what counts as spending and income, everywhere in nagomi:
+//   - amounts are converted to the user's primary currency at the rate of their day.
+//     without a rate they are left out and returned as unconverted
+//   - money coming into a spending category is a refund and lowers its spending;
+//     any other money coming in is income
+//   - a linked transfer counts for nothing but the fee it lost on the way, and
+//     the categories "transfers" and "investing" count for nothing at all
+//   - friend accounts don't count, they only hold what friends owe
+
+// which part of a transaction split with friends counts
+enum SpendingShare {
+  // same as MINE
+  SPENDING_SHARE_UNSPECIFIED = 0;
+  // without what friends owe; what was forgiven is the user's again
+  SPENDING_SHARE_MINE = 1;
+  // all of it
+  SPENDING_SHARE_PAID = 2;
+}
+
+enum SpendingKind {
+  SPENDING_KIND_UNSPECIFIED = 0;
+  SPENDING_KIND_SPENDING = 1;
+  SPENDING_KIND_INCOME = 2;
+  // what a linked transfer lost on the way; counts as spending outside any category
+  SPENDING_KIND_TRANSFER_FEE = 3;
+}
+
+// what one transaction adds to spending or income
+message SpendingEntry {
+  int64 transaction_id = 1;
+  // the day where the user lives
+  google.type.Date date = 2;
+  SpendingKind kind = 3;
+  optional int64 category_id = 4;
+  // in the primary currency; negative for a refund
+  google.type.Money amount = 5;
+}
+
+// transactions left out of the totals for want of an exchange rate
+message UnconvertedAmount {
+  string currency = 1;
+  int64 transaction_count = 2;
+}
+
+enum DataWarningKind {
+  DATA_WARNING_KIND_UNSPECIFIED = 0;
+  DATA_WARNING_KIND_STATEMENTS_MISSING = 1;
+  DATA_WARNING_KIND_STATEMENTS_DUE = 2;
+  DATA_WARNING_KIND_STATEMENTS_UNBALANCED = 3;
+  DATA_WARNING_KIND_CONNECTION_BROKEN = 4;
+  // it should have synced by now
+  DATA_WARNING_KIND_CONNECTION_STALE = 5;
+  DATA_WARNING_KIND_EMAILS_NOT_IMPORTED = 6;
+  DATA_WARNING_KIND_TRANSFERS_UNREVIEWED = 7;
+  DATA_WARNING_KIND_UNCATEGORIZED = 8;
+  DATA_WARNING_KIND_UNCONVERTED = 9;
+}
+
+// something that makes the numbers incomplete or unsure
+message DataWarning {
+  DataWarningKind kind = 1;
+  string message = 2;
+  int64 count = 3;
+  optional int64 account_id = 4;
+  optional int64 connection_id = 5;
+  // the days it is about, where known
+  optional google.type.Date start_date = 6;
+  optional google.type.Date end_date = 7;
+}
+
+message AccountFreshness {
+  int64 account_id = 1;
+  string account_name = 2;
+  optional google.type.Date latest_transaction = 3;
+  bool closed = 4;
+}

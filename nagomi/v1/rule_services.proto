@@ -3,6 +3,7 @@ syntax = "proto3";
 package nagomi.v1;
 
 import "nagomi/v1/rule.proto";
+import "nagomi/v1/transaction.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/struct.proto";
@@ -15,6 +16,8 @@ service RuleService {
   rpc UpdateRule(UpdateRuleRequest) returns (UpdateRuleResponse);
   rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
   rpc SuggestRules(SuggestRulesRequest) returns (SuggestRulesResponse);
+  // what rules match and would change, without saving anything
+  rpc PreviewRules(PreviewRulesRequest) returns (PreviewRulesResponse);
 }
 
 message ListRulesRequest {
@@ -105,4 +108,49 @@ message RuleSuggestion {
 message SuggestRulesResponse {
   repeated RuleSuggestion suggestions = 1;
   int64 uncategorized_count = 2;
+}
+
+message RuleDraft {
+  // the rule this replaces; what is left out stays as it is. a new rule without it
+  optional string rule_id = 1 [(buf.validate.field).string.uuid = true];
+  optional google.protobuf.Struct conditions = 2;
+  optional int64 category_id = 3;
+  optional string merchant = 4;
+  optional int32 priority_order = 5;
+}
+
+message PreviewRulesRequest {
+  repeated RuleDraft drafts = 1 [(buf.validate.field).repeated = {min_items: 1, max_items: 50}];
+  // transactions to return per list, newest first
+  optional int32 sample_limit = 2 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+}
+
+message DraftMatches {
+  // everything the conditions match
+  int64 matched_count = 1;
+  // of those, the ones whose category was set by hand, which no rule changes
+  int64 set_by_hand_count = 2;
+  repeated Transaction samples = 3;
+}
+
+// unset fields stay as they are
+message RuleChange {
+  Transaction transaction = 1;
+  optional int64 new_category_id = 2;
+  optional string new_merchant = 3;
+}
+
+message PreviewRulesResponse {
+  // one per draft, in order
+  repeated DraftMatches drafts = 1;
+  // what apply_to_existing would change. it runs every active rule, so this
+  // can include changes that have nothing to do with the drafts
+  int64 changed_count = 2;
+  int64 newly_categorized_count = 3;
+  int64 recategorized_count = 4;
+  int64 merchant_changed_count = 5;
+  // recategorized ones first
+  repeated RuleChange samples = 6;
+  // how many of the changes come from rules other than the drafts
+  int64 unrelated_count = 7;
 }

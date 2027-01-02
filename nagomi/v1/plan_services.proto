@@ -5,12 +5,13 @@ package nagomi.v1;
 import "buf/validate/validate.proto";
 import "google/type/date.proto";
 import "google/type/money.proto";
+import "nagomi/v1/spending.proto";
 
 // monthly spending targets per category, in the user's primary currency
 service PlanService {
   rpc GetPlan(GetPlanRequest) returns (GetPlanResponse);
-  // sets what a category should cost per month, from the given month on.
-  // drops anything moved in or out of it that month
+  // sets what a category should cost per month, from the given month on or for
+  // that month alone. drops anything moved in or out of it that month
   rpc SetTargets(SetTargetsRequest) returns (SetTargetsResponse);
   // moves part of one category's target to another, for that month only
   rpc MoveTarget(MoveTargetRequest) returns (MoveTargetResponse);
@@ -21,15 +22,41 @@ message PlanTarget {
   // what applies this month: the standing target plus what was moved in or out
   google.type.Money target = 2;
   google.type.Money moved = 3;
+  // the month the standing target was set for. months before a category's first
+  // target use the closest one, so it can be later than the plan's month
+  google.type.Date from_month = 4;
+  // with include_spending: what the category and the ones under it without a
+  // target of their own cost that month, and what is left of the target
+  optional google.type.Money spent = 5;
+  optional google.type.Money remaining = 6;
+}
+
+// how long a target applies
+enum TargetScope {
+  // same as FROM_THIS_MONTH
+  TARGET_SCOPE_UNSPECIFIED = 0;
+  // this month only; the next one keeps what it had
+  TARGET_SCOPE_THIS_MONTH = 1;
+  // from this month until a month with a target of its own
+  TARGET_SCOPE_FROM_THIS_MONTH = 2;
 }
 
 // month: any day of the month
 message GetPlanRequest {
   google.type.Date month = 1 [(buf.validate.field).required = true];
+  bool include_spending = 2;
+  SpendingShare share = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 message GetPlanResponse {
   repeated PlanTarget targets = 1;
+  // set when the month has no plan of its own yet and all of it is borrowed from this later one
+  optional google.type.Date borrowed_from = 2;
+  // the rest only with include_spending.
+  // what was spent outside of the plan
+  optional google.type.Money unplanned = 3;
+  repeated UnconvertedAmount unconverted = 4;
+  repeated DataWarning warnings = 5;
 }
 
 message TargetInput {
@@ -41,6 +68,7 @@ message TargetInput {
 message SetTargetsRequest {
   google.type.Date month = 1 [(buf.validate.field).required = true];
   repeated TargetInput targets = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 200}];
+  TargetScope scope = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 message SetTargetsResponse {}

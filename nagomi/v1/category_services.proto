@@ -11,7 +11,11 @@ service CategoryService {
   rpc GetCategory(GetCategoryRequest) returns (GetCategoryResponse);
   rpc CreateCategory(CreateCategoryRequest) returns (CreateCategoryResponse);
   rpc UpdateCategory(UpdateCategoryRequest) returns (UpdateCategoryResponse);
+  // also deletes the categories under it, their rules and their targets
   rpc DeleteCategory(DeleteCategoryRequest) returns (DeleteCategoryResponse);
+  // moves everything from one category to another and deletes it. categories under
+  // it move along, merging with ones of the same name; targets are added together
+  rpc MergeCategories(MergeCategoriesRequest) returns (MergeCategoriesResponse);
 }
 
 message GetCategoryRequest {
@@ -43,10 +47,29 @@ message UpdateCategoryResponse {}
 
 message DeleteCategoryRequest {
   int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  // refuse when a transaction, rule or target uses it or a category under it
+  bool only_unused = 2;
 }
 
 message DeleteCategoryResponse {
   int64 affected_rows = 1;
+}
+
+message MergeCategoriesRequest {
+  int64 from_id = 1 [(buf.validate.field).int64.gt = 0];
+  int64 into_id = 2 [(buf.validate.field).int64.gt = 0];
+  // only say what would happen
+  bool dry_run = 3;
+}
+
+message MergeCategoriesResponse {
+  int64 transactions = 1;
+  int64 rules = 2;
+  // categories whose targets were added to another's
+  int64 targets = 3;
+  // slugs that are gone, and the ones that were renamed as "old" -> "new"
+  repeated string deleted = 4;
+  map<string, string> renamed = 5;
 }
 
 message ListCategoriesRequest {

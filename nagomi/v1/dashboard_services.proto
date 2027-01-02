@@ -7,6 +7,8 @@ import "nagomi/v1/category.proto";
 import "google/type/money.proto";
 import "nagomi/v1/dashboard.proto";
 import "nagomi/v1/enums.proto";
+import "nagomi/v1/spending.proto";
+import "buf/validate/validate.proto";
 import "google/type/date.proto";
 
 // analytics and reporting
@@ -24,26 +26,37 @@ service DashboardService {
   rpc GetCurrencies(GetCurrenciesRequest) returns (GetCurrenciesResponse);
   // Latest exchange rates for reporting; source amounts remain in account currency.
   rpc GetExchangeRates(GetExchangeRatesRequest) returns (GetExchangeRatesResponse);
+  // what every transaction in the range adds to spending or income, oldest first.
+  // ones that count for nothing are left out
+  rpc ListSpendingEntries(ListSpendingEntriesRequest) returns (ListSpendingEntriesResponse);
+  // the same entries, filtered and added up
+  rpc AggregateSpending(AggregateSpendingRequest) returns (AggregateSpendingResponse);
+  // what is missing or unsure in the data, and how recent each account is
+  rpc GetDataHealth(GetDataHealthRequest) returns (GetDataHealthResponse);
 }
 
 message GetDashboardSummaryRequest {
   string user_id = 1;
   optional google.type.Date start_date = 2;
   optional google.type.Date end_date = 3;
+  SpendingShare share = 4;
 }
 
 message GetDashboardSummaryResponse {
   DashboardSummary summary = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message GetMonthlyComparisonRequest {
   string user_id = 1;
   int32 months_back = 2;
   optional int64 account_id = 3;
+  SpendingShare share = 4;
 }
 
 message GetMonthlyComparisonResponse {
   repeated MonthlyComparison comparisons = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message GetTopCategoriesRequest {
@@ -51,10 +64,12 @@ message GetTopCategoriesRequest {
   optional google.type.Date start_date = 2;
   optional google.type.Date end_date = 3;
   optional int32 limit = 4;
+  SpendingShare share = 5;
 }
 
 message GetTopCategoriesResponse {
   repeated TopCategory categories = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message GetTopMerchantsRequest {
@@ -62,10 +77,12 @@ message GetTopMerchantsRequest {
   optional google.type.Date start_date = 2;
   optional google.type.Date end_date = 3;
   optional int32 limit = 4;
+  SpendingShare share = 5;
 }
 
 message GetTopMerchantsResponse {
   repeated TopMerchant merchants = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message GetSpendingTrendsRequest {
@@ -74,10 +91,12 @@ message GetSpendingTrendsRequest {
   google.type.Date end_date = 3;
   optional int64 category_id = 4;
   optional int64 account_id = 5;
+  SpendingShare share = 6;
 }
 
 message GetSpendingTrendsResponse {
   repeated TrendPoint trends = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message GetFinancialSummaryRequest {
@@ -88,6 +107,7 @@ message GetFinancialSummaryResponse {
   google.type.Money total_balance = 1;
   google.type.Money total_debt = 2;
   google.type.Money net_balance = 3;
+  repeated DataWarning warnings = 4;
 }
 
 message GetCategorySpendingComparisonRequest {
@@ -95,6 +115,7 @@ message GetCategorySpendingComparisonRequest {
   PeriodType period_type = 2;
   optional google.type.Date custom_start_date = 3;
   optional google.type.Date custom_end_date = 4;
+  SpendingShare share = 5;
 }
 
 message CategorySpendingItem {
@@ -108,6 +129,7 @@ message GetCategorySpendingComparisonResponse {
   repeated CategorySpendingItem categories = 3;
   optional CategorySpendingComparison uncategorized = 4;
   CategorySpendingTotals totals = 5;
+  repeated DataWarning warnings = 6;
 }
 
 message GetNetWorthHistoryRequest {
@@ -119,6 +141,7 @@ message GetNetWorthHistoryRequest {
 
 message GetNetWorthHistoryResponse {
   repeated NetWorthPoint data_points = 1;
+  repeated DataWarning warnings = 2;
 }
 
 message CurrencyInfo {
@@ -141,4 +164,96 @@ message GetExchangeRatesResponse {
 
 message GetCurrenciesResponse {
   repeated CurrencyInfo currencies = 1;
+}
+
+message ListSpendingEntriesRequest {
+  // both days included
+  google.type.Date start_date = 1 [(buf.validate.field).required = true];
+  google.type.Date end_date = 2 [(buf.validate.field).required = true];
+  SpendingShare share = 3 [(buf.validate.field).enum.defined_only = true];
+}
+
+message ListSpendingEntriesResponse {
+  string currency = 1;
+  repeated SpendingEntry entries = 2;
+  repeated UnconvertedAmount unconverted = 3;
+}
+
+enum SpendingGroup {
+  SPENDING_GROUP_UNSPECIFIED = 0;
+  SPENDING_GROUP_CATEGORY = 1;
+  // "food.coffee" counts toward "food"
+  SPENDING_GROUP_TOP_CATEGORY = 2;
+  SPENDING_GROUP_MERCHANT = 3;
+  SPENDING_GROUP_ACCOUNT = 4;
+  SPENDING_GROUP_DAY = 5;
+  SPENDING_GROUP_MONTH = 6;
+}
+
+message SpendingFilter {
+  // both days included; open-ended without them
+  optional google.type.Date start_date = 1;
+  optional google.type.Date end_date = 2;
+  repeated int64 account_ids = 3;
+  // slugs, which also take everything under them
+  repeated string categories = 4;
+  bool uncategorized = 5;
+  // parts of the merchant and the description, case-insensitive
+  optional string merchant_query = 6 [(buf.validate.field).string.max_len = 200];
+  optional string description_query = 7 [(buf.validate.field).string.max_len = 500];
+  // the size of the transaction itself, in its own currency
+  optional google.type.Money amount_min = 8;
+  optional google.type.Money amount_max = 9;
+  optional string currency = 10 [(buf.validate.field).string.len = 3];
+}
+
+message AggregateSpendingRequest {
+  SpendingFilter filter = 1;
+  // without any, one row for everything
+  repeated SpendingGroup group_by = 2 [(buf.validate.field).repeated = {
+    max_items: 3,
+    unique: true,
+    items: {enum: {defined_only: true, not_in: [0]}}
+  }];
+  SpendingShare share = 3 [(buf.validate.field).enum.defined_only = true];
+  // keeps the rows with the most spending; grouped by day or month they come in order of time
+  optional int32 limit = 4 [(buf.validate.field).int32 = {gte: 1, lte: 1000}];
+}
+
+message SpendingRow {
+  // only the ones grouped by are set, and a transaction may have none of them
+  optional string category = 1;
+  optional string merchant = 2;
+  optional int64 account_id = 3;
+  // YYYY-MM-DD or YYYY-MM
+  optional string period = 4;
+
+  // refunds taken off
+  google.type.Money spending = 5;
+  google.type.Money income = 6;
+  // refunds aren't counted here, nor in the average
+  int64 spending_count = 7;
+  int64 income_count = 8;
+  // what one purchase costs, before refunds
+  google.type.Money average_spending = 9;
+}
+
+message AggregateSpendingResponse {
+  repeated SpendingRow rows = 1;
+  // over every row, also the ones past the limit
+  SpendingRow total = 2;
+  int64 row_count = 3;
+  repeated UnconvertedAmount unconverted = 4;
+  repeated DataWarning warnings = 5;
+}
+
+// without dates, over all of the data
+message GetDataHealthRequest {
+  optional google.type.Date start_date = 1;
+  optional google.type.Date end_date = 2;
+}
+
+message GetDataHealthResponse {
+  repeated DataWarning warnings = 1;
+  repeated AccountFreshness accounts = 2;
 }
