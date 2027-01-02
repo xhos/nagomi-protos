@@ -44,6 +44,8 @@ enum StatementCoverageStatus {
   STATEMENT_COVERAGE_STATUS_MISSING = 3;
   // came out since the latest statement
   STATEMENT_COVERAGE_STATUS_DUE = 4;
+  // the user said the bank never made one
+  STATEMENT_COVERAGE_STATUS_NONEXISTENT = 5;
 }
 
 // one statement period of an account. missing and due periods are guessed as a

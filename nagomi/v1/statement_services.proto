@@ -3,6 +3,7 @@ syntax = "proto3";
 package nagomi.v1;
 
 import "buf/validate/validate.proto";
+import "google/type/date.proto";
 import "nagomi/v1/statement.proto";
 import "nagomi/v1/statement_parser.proto";
 import "nagomi/v1/transaction.proto";
@@ -29,6 +30,9 @@ service StatementService {
   rpc GetStatementCoverage(GetStatementCoverageRequest) returns (GetStatementCoverageResponse);
   // missing, due and unbalanced periods across the user's statement-driven accounts
   rpc ListStatementAlerts(ListStatementAlertsRequest) returns (ListStatementAlertsResponse);
+  // marks an account's missing and due periods between two days as nonexistent, so
+  // they stop showing up as alerts, or expects them again
+  rpc SetStatementsExist(SetStatementsExistRequest) returns (SetStatementsExistResponse);
 }
 
 message PreviewStatementImportRequest {
@@ -193,3 +197,13 @@ message StatementAlert {
 message ListStatementAlertsResponse {
   repeated StatementAlert alerts = 1;
 }
+
+message SetStatementsExistRequest {
+  string user_id = 1 [(buf.validate.field).string.uuid = true];
+  int64 account_id = 2 [(buf.validate.field).int64.gt = 0];
+  google.type.Date start = 3 [(buf.validate.field).required = true];
+  google.type.Date end = 4 [(buf.validate.field).required = true];
+  bool exist = 5;
+}
+
+message SetStatementsExistResponse {}
